@@ -68,15 +68,36 @@ import Testing
         OpenTarget.resolve(name, home: home, isFolder: { _ in false }, list: { installed[$0] ?? [] })
     }
 
-    func guess(_ name: String) -> OpenTarget? {
-        OpenTarget.resolveByLastWords(name, home: home, list: { installed[$0] ?? [] })
+    func guess(_ name: String, in apps: [String: [String]]? = nil) -> OpenTarget? {
+        OpenTarget.guess(name, home: home, list: { (apps ?? installed)[$0] ?? [] })
     }
 
-    @Test func namesWithoutSpacesOrWithPunctuationAreExact() {
-        #expect(exact("voice memos") == .app(path: "/System/Applications/VoiceMemos.app"))
-        #expect(exact("Find My") == .app(path: "/System/Applications/FindMy.app"))
-        #expect(exact("google chrome.") == .app(path: "/Applications/Google Chrome.app"))
-        #expect(exact("chrome") == nil)  // not exact: only resolveByLastWords may guess
+    @Test func namesWithoutSpacesOrWithPunctuationAreAGuessNotExact() {
+        #expect(exact("voice memos") == nil)
+        #expect(exact("chrome") == nil)
+        #expect(guess("voice memos") == .app(path: "/System/Applications/VoiceMemos.app"))
+        #expect(guess("Find My") == .app(path: "/System/Applications/FindMy.app"))
+        #expect(guess("google chrome.") == .app(path: "/Applications/Google Chrome.app"))
+    }
+
+    @Test func exactNamesComeFirstAndATieOpensNothing() {
+        let apps: [String: [String]] = [
+            "/Applications": ["Daily Notes.app", "Daily-Notes.app", "My DailyNotes.app", "Google Chrome.app"],
+            "/Homes/me/Applications": ["Google Chrome.app"],
+        ]
+        let exact = { (name: String) in
+            OpenTarget.resolve(name, home: home, isFolder: { _ in false }, list: { apps[$0] ?? [] })
+        }
+        #expect(exact("Daily Notes") == .app(path: "/Applications/Daily Notes.app"))
+        #expect(exact("daily-notes") == .app(path: "/Applications/Daily-Notes.app"))
+        #expect(exact("DailyNotes") == nil)
+        // Daily Notes and Daily-Notes both squeeze to "dailynotes": a tie,
+        // so no bundle, and the search stops before My DailyNotes' last word.
+        #expect(guess("DailyNotes", in: apps) == nil)
+        // One app in two folders is still two bundles.
+        #expect(exact("Chrome") == nil)
+        #expect(guess("Chrome", in: apps) == nil)
+        #expect(exact("Google Chrome") == .app(path: "/Applications/Google Chrome.app"))
     }
 
     @Test func resolvesTheLastWordsOfOneAppName() {
@@ -101,6 +122,5 @@ import Testing
         #expect(guess("reader") == nil)  // Adobe Reader and Foxit Reader: no guess between two
         #expect(guess("wor") == nil)  // whole words only
         #expect(guess("vs") == nil)  // fewer than 3 letters
-        #expect(guess("Visual Studio Code") == nil)  // the whole name is resolve's job
     }
 }

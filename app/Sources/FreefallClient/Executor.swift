@@ -704,7 +704,7 @@ public final class Executor {
         }
         if !name.hasPrefix("/"), !name.hasPrefix("~"), let url = Apps.find(name)?.bundleURL { return .app(path: url.path) }
         if let t = ApplicationNames.installed(name) { return t }
-        return OpenTarget.resolveByLastWords(name, home: fm.homeDirectoryForCurrentUser.path,
+        return OpenTarget.guess(name, home: fm.homeDirectoryForCurrentUser.path,
                                              list: { (try? fm.contentsOfDirectory(atPath: $0)) ?? [] })
     }
 

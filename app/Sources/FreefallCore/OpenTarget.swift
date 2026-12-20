@@ -77,42 +77,43 @@ public enum OpenTarget: Equatable, Sendable {
         for dir in appDirectories(home: home) {
             if let hit = list(dir).first(where: { $0.lowercased() == want }) { return .app(path: dir + "/" + hit) }
         }
-        // The same name without its spaces or punctuation: "voice memos" is
-        // VoiceMemos.app, "find my" is FindMy.app, "chrome." is "chrome".
-        let compact = squeeze(stem(n))
-        guard !compact.isEmpty else { return nil }
-        for dir in appDirectories(home: home) {
-            if let hit = list(dir).first(where: { $0.lowercased().hasSuffix(".app") && squeeze(stem($0)) == compact }) {
-                return .app(path: dir + "/" + hit)
-            }
-        }
         return nil
     }
 
-    /// A best guess for a name no app has exactly, so callers try it last
-    /// (after exact names and running apps): the spoken words are the last
-    /// words of exactly one app's name ("chrome" is Google Chrome, "word" is
-    /// Microsoft Word, "studio code" is Visual Studio Code), or the part
-    /// before the dot of a dotted name ("zoom" is zoom.us). Short, numeric or
-    /// generic words never match alone ("4", "vs", "player" for QuickTime
-    /// Player), and when two apps fit it opens nothing.
-    public static func resolveByLastWords(_ name: String, home: String, list: (String) -> [String]) -> OpenTarget? {
-        let query = words(stem(name))
-        guard !query.isEmpty, !query.contains(where: { $0.contains("/") }),
-              query.joined().filter({ $0.isLetter }).count >= 3,
+    /// Best guesses for a name no app has exactly, so callers try them only
+    /// after every exact match (file names, running apps, the names apps
+    /// publish). First the same name without its spaces or punctuation
+    /// ("voice memos" is VoiceMemos.app, "find my" is FindMy.app, "chrome."
+    /// is Chrome). Then the spoken words as the last words of an app's name
+    /// ("chrome" is Google Chrome, "word" is Microsoft Word, "studio code" is
+    /// Visual Studio Code), or the part before the dot of a dotted name
+    /// ("zoom" is zoom.us). Short, numeric or generic words never match alone
+    /// ("4", "vs", "player" for QuickTime Player). Each step needs exactly one
+    /// bundle: two that fit, even two copies of one app in different folders,
+    /// open nothing and stop the search.
+    public static func guess(_ name: String, home: String, list: (String) -> [String]) -> OpenTarget? {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, !n.contains("\0"), !n.contains("/"), !n.hasPrefix("~") else { return nil }
+        let bundles = appDirectories(home: home).flatMap { dir in
+            list(dir).filter { $0.lowercased().hasSuffix(".app") }.map { (path: dir + "/" + $0, base: stem($0)) }
+        }
+        func one(_ hits: [String]) -> OpenTarget? { hits.count == 1 ? .app(path: hits[0]) : nil }
+
+        let compact = squeeze(stem(n))
+        guard !compact.isEmpty else { return nil }
+        let joined = bundles.filter { squeeze($0.base) == compact }.map(\.path)
+        if !joined.isEmpty { return one(joined) }
+
+        let query = words(stem(n))
+        guard !query.isEmpty, query.joined().filter({ $0.isLetter }).count >= 3,
               !query.allSatisfy({ $0.allSatisfy(\.isNumber) }),
               !(query.count == 1 && generic.contains(query[0])) else { return nil }
-        var found: [String] = []
-        for dir in appDirectories(home: home) {
-            for entry in list(dir) where entry.lowercased().hasSuffix(".app") {
-                let base = stem(entry)
-                let all = words(base)
-                let beforeDot = base.contains(".") ? words(String(base.split(separator: ".")[0])) : []
-                guard all.count > query.count, all.suffix(query.count).elementsEqual(query) || beforeDot == query else { continue }
-                if !found.contains(where: { $0.hasSuffix("/" + entry) }) { found.append(dir + "/" + entry) }
-            }
+        let ending = bundles.filter { b in
+            let all = words(b.base)
+            let beforeDot = b.base.contains(".") ? words(String(b.base.split(separator: ".")[0])) : []
+            return all.count > query.count && all.suffix(query.count).elementsEqual(query) || beforeDot == query
         }
-        return found.count == 1 ? .app(path: found[0]) : nil
+        return one(ending.map(\.path))
     }
 
     /// Words that end many app names but say nothing about which app.
