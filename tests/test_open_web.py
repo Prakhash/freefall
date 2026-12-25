@@ -11,7 +11,6 @@ import json
 import pytest
 
 from brain_host import as_brain_host
-from freefall.brain.prompt import OPEN_WEB_LINE, system_prompt
 from freefall.config import Config
 from freefall.server import Hub
 from freefall.server.session import HEADER
@@ -20,6 +19,8 @@ from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connect
 
 
 def test_the_prompt_line_is_only_for_clients_that_support_it():
+    from freefall.brain.prompt import OPEN_WEB_LINE, system_prompt
+
     with_line = system_prompt("norm1000", platform="macos", app_client=True, open_web=True)
     assert OPEN_WEB_LINE in with_line
     assert with_line.index('open "https://') < with_line.index(OPEN_WEB_LINE) < with_line.index('open "Name"')
@@ -92,6 +93,8 @@ async def task(monkeypatch, *, mode, capabilities, observed):
 
 @pytest.mark.parametrize("capabilities", [["open.recent_browser"], []])
 def test_the_session_passes_the_capability_to_the_prompt(monkeypatch, capabilities):
+    from freefall.brain.prompt import OPEN_WEB_LINE
+
     told = asyncio.run(task(monkeypatch, mode="background", capabilities=capabilities, observed={"open": "url"}))
     assert (OPEN_WEB_LINE.strip() in told[0]) == bool(capabilities)
 
